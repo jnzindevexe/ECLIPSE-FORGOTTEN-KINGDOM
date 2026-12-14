@@ -121,8 +121,6 @@ jobs:
           keystore/debug_user="androiddebugkey"
           keystore/debug_password="android"
           gradle_build/export_format=0
-          gradle_build/min_sdk=23
-          gradle_build/target_sdk=33
           EOF
 
       - name: Create Android debug keystore
