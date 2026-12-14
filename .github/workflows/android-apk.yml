@@ -1,0 +1,48 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ECLIPSE_REINO_ESQUECIDO_V5.zip'
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.2.2 and export templates
+        run: |
+          GODOT_VERSION="4.2.2"
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O godot.zip
+          unzip -q godot.zip -d godot-bin
+          sudo mv godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -O templates.tpz
+          unzip -q templates.tpz -d templates
+          cp -r templates/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+          godot --version
+      - uses: android-actions/setup-android@v3
+      - name: Unpack V5 project
+        run: |
+          test -f ECLIPSE_REINO_ESQUECIDO_V5.zip
+          unzip -q ECLIPSE_REINO_ESQUECIDO_V5.zip -d source
+          PROJECT="$(find source -name project.godot -print -quit)"
+          test -n "$PROJECT"
+          echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
+      - name: Import project resources
+        run: godot --headless --editor --path "$PROJECT_DIR" --quit
+      - name: Export Android APK
+        run: |
+          mkdir -p build
+          godot --headless --path "$PROJECT_DIR" --export-debug "Android" build/ECLIPSE_REINO_ESQUECIDO.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ECLIPSE-REINO-ESQUECIDO-APK
+          path: build/ECLIPSE_REINO_ESQUECIDO.apk
+          if-no-files-found: error
