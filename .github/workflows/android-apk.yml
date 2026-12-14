@@ -87,12 +87,22 @@ jobs:
         run: |
           TEMPLATE="$HOME/.local/share/godot/export_templates/4.2.2.stable/android_source.zip"
           test -s "$TEMPLATE"
+          TEMP_TEMPLATE="$(mktemp -d)"
+          unzip -oq "$TEMPLATE" -d "$TEMP_TEMPLATE"
+          TEMPLATE_ROOT="$(find "$TEMP_TEMPLATE" -type f -name AndroidManifest.xml -printf '%h\n' | head -1)"
+          test -n "$TEMPLATE_ROOT"
+          test -s "$TEMPLATE_ROOT/build.gradle"
+          test -s "$TEMPLATE_ROOT/settings.gradle"
           mkdir -p "$PROJECT_DIR/android"
-          unzip -oq "$TEMPLATE" -d "$PROJECT_DIR/android"
-          echo "=== Installed Android project template ==="
+          cp -a "$TEMPLATE_ROOT/." "$PROJECT_DIR/android/"
+          echo "=== Verify Android template at the exact project path ==="
+          test -s "$PROJECT_DIR/android/AndroidManifest.xml"
+          test -s "$PROJECT_DIR/android/build.gradle"
+          test -s "$PROJECT_DIR/android/settings.gradle"
+          test -s "$PROJECT_DIR/android/gradlew"
+          test -s "$PROJECT_DIR/android/gradle/wrapper/gradle-wrapper.jar"
+          echo "Android Gradle template installed correctly."
           find "$PROJECT_DIR/android" -maxdepth 3 -type f | sort | head -80
-          test -d "$PROJECT_DIR/android/build"
-          test -s "$PROJECT_DIR/android/build/build.gradle"
 
       - name: Configure Android export preset
         run: |
