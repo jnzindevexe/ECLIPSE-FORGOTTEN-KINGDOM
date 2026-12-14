@@ -107,8 +107,13 @@ jobs:
 
       - name: Import project resources
         run: |
-          chmod -R u+rwX "$PROJECT_DIR"
+          # Godot's import cache is generated during CI; never reuse archive cache permissions.
+          rm -rf "$PROJECT_DIR/.godot"
+          mkdir -p "$PROJECT_DIR/.godot/imported" "$PROJECT_DIR/.godot/editor"
+          chmod -R 777 "$PROJECT_DIR"
           godot --headless --editor --path "$PROJECT_DIR" --quit
+          test -d "$PROJECT_DIR/.godot/imported"
+          chmod -R 777 "$PROJECT_DIR/.godot"
 
       - name: Export Android APK
         run: |
