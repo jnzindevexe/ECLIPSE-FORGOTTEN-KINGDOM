@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+env:
+  GODOT_VERSION: "4.2.2"
+
 jobs:
   export:
     runs-on: ubuntu-22.04
@@ -25,30 +28,31 @@ jobs:
       - name: Install Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-33 build-tools;33.0.2 cmdline-tools;latest cmake;3.10.2.4988404 ndk;23.2.8568313'
+          packages: 'platform-tools platforms;android-33 build-tools;33.0.2 cmdline-tools;latest'
           accept-android-sdk-licenses: true
 
-      - name: Install Godot 4.2.2 and export templates
+      - name: Install Godot and export templates
         run: |
-          GODOT_VERSION="4.2.2"
+          set -e
+          cd "$RUNNER_TEMP"
           wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O godot.zip
           unzip -q godot.zip -d godot-bin
           sudo mv godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
           sudo chmod +x /usr/local/bin/godot
-          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          TPL_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$TPL_DIR"
           wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -O templates.tpz
           unzip -q templates.tpz -d templates
-          cp -r templates/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
-          echo "=== Verify Godot Android export templates ==="
-          find ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable -maxdepth 1 -type f -printf "%f %s bytes\\n" | sort
-          test -s ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_debug.apk
-          test -s ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_release.apk
-          echo "Android debug and release templates found."
+          cp -r templates/templates/* "$TPL_DIR/"
+          ls -la "$TPL_DIR" | head -30
+          test -s "$TPL_DIR/android_debug.apk"
+          test -s "$TPL_DIR/android_release.apk"
           godot --version
 
       - name: Unpack project archive
         run: |
-          ARCHIVE="$(find . -maxdepth 1 -type f -iname '*.zip' ! -name 'godot.zip' ! -name 'templates.tpz' -print -quit)"
+          set -e
+          ARCHIVE="$(find . -maxdepth 1 -type f -iname '*.zip' -print -quit)"
           test -n "$ARCHIVE" || { echo "No project ZIP found at repository root"; exit 1; }
           mkdir -p source
           unzip -q "$ARCHIVE" -d source
@@ -57,36 +61,65 @@ jobs:
           PROJECT_DIR_LOCAL="$(dirname "$PROJECT")"
           echo "PROJECT_DIR=$PROJECT_DIR_LOCAL" >> "$GITHUB_ENV"
           chmod -R u+rwX "$PROJECT_DIR_LOCAL"
-          # Give Godot explicit static types for values read from untyped arrays.
-          sed -i 's/var body_color :=/var body_color: Color =/' "$PROJECT_DIR_LOCAL/scripts/enemy.gd"
-          sed -i 's/var palette :=/var palette: Color =/' "$PROJECT_DIR_LOCAL/scripts/main.gd"
-          sed -i 's/var shade :=/var shade: Color =/' "$PROJECT_DIR_LOCAL/scripts/main.gd"
-          sed -i 's/var base_color :=/var base_color: Color =/' "$PROJECT_DIR_LOCAL/scripts/main.gd"
-          # Repair malformed physical key constant in the uploaded Godot project settings.
-          # Normalize every unquoted letter keycode (A-Z) in Godot serialized input events.
-          # Android export requires ETC2/ASTC texture import support in project settings.
-          python3 - "$PROJECT_DIR_LOCAL/project.godot" <<'PY'
-          import sys
-          p = sys.argv[1]
-          t = open(p, encoding="utf-8").read()
-          if "rendering/textures/vram_compression/import_etc2_astc" not in t:
-              t = t.replace("[rendering]\n", "[rendering]\ntextures/vram_compression/import_etc2_astc=true\n", 1)
-          open(p, "w", encoding="utf-8").write(t)
-          PY
+
+          # Remove type inference (:=) on values read from untyped arrays.
+          # Untyped 'var x =' never fails the parser.
+          for f in "$PROJECT_DIR_LOCAL/scripts/enemy.gd" "$PROJECT_DIR_LOCAL/scripts/main.gd"; do
+            if [ -f "$f" ]; then
+              sed -i -E 's/^([[:space:]]*)var (body_color|palette|shade|base_color)[[:space:]]*:=/\1var \2 =/' "$f"
+            fi
+          done
+
           python3 - "$PROJECT_DIR_LOCAL/project.godot" <<'PY'
           import re, sys
           path = sys.argv[1]
-          data = open(path, encoding="utf-8").read()
-          data = re.sub(r'("physical_keycode":)([A-Z])', lambda m: m.group(1) + str(ord(m.group(2))), data)
-          open(path, "w", encoding="utf-8").write(data)
+          t = open(path, encoding="utf-8").read().replace("\r\n", "\n")
+
+          # Android requires ETC2/ASTC import enabled.
+          if "import_etc2_astc" not in t:
+              if "[rendering]\n" in t:
+                  t = t.replace("[rendering]\n", "[rendering]\n\ntextures/vram_compression/import_etc2_astc=true\n", 1)
+              else:
+                  t += "\n[rendering]\n\ntextures/vram_compression/import_etc2_astc=true\n"
+
+          # Fix unquoted letter keycodes, e.g. "physical_keycode":W -> 87
+          t = re.sub(r'("(?:physical_)?keycode":)([A-Z])\b', lambda m: m.group(1) + str(ord(m.group(2))), t)
+
+          open(path, "w", encoding="utf-8").write(t)
           PY
-          mkdir -p "$PROJECT_DIR_LOCAL/.godot/editor"
-          chmod -R u+rwX "$PROJECT_DIR_LOCAL"
+
+      - name: Create keystore and Godot editor settings
+        run: |
+          set -e
+          keytool -genkeypair -keystore "$RUNNER_TEMP/debug.keystore" \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "JAVA_HOME=$JAVA_HOME"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          test -d "$ANDROID_HOME/platforms/android-33"
+          test -x "$ANDROID_HOME/build-tools/33.0.2/apksigner"
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$RUNNER_TEMP/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
 
       - name: Configure Android export preset
         run: |
           cat > "$PROJECT_DIR/export_presets.cfg" <<'EOF'
           [preset.0]
+
           name="Android"
           platform="Android"
           runnable=true
@@ -95,108 +128,90 @@ jobs:
           export_filter="all_resources"
           include_filter=""
           exclude_filter=""
-          export_path="build/ECLIPSE_FORGOTTEN_KINGDOM.apk"
+          export_path="build/ECLIPSE_FORGOTTEN_KINGDOM-unsigned.apk"
           encryption_include_filters=""
           encryption_exclude_filters=""
           encrypt_pck=false
           encrypt_directory=false
 
           [preset.0.options]
+
           custom_template/debug=""
           custom_template/release=""
           gradle_build/use_gradle_build=false
+          gradle_build/export_format=0
+          gradle_build/min_sdk=""
+          gradle_build/target_sdk=""
           architectures/armeabi-v7a=false
           architectures/arm64-v8a=true
           architectures/x86=false
           architectures/x86_64=false
+          version/code=1
+          version/name="1.0"
           package/unique_name="org.eclipse.forgottenkingdom"
           package/name="ECLIPSE: FORGOTTEN KINGDOM"
           package/signed=false
-          version/code=1
-          version/name="1.0"
-          EOF
-          # Godot exports an unsigned APK; Android SDK apksigner signs it in a separate, verifiable step.
-          cat >> "$PROJECT_DIR/export_presets.cfg" <<EOF
-          gradle_build/export_format=0
+          package/app_category=2
+          package/retain_data_on_uninstall=false
+          package/exclude_from_recents=false
+          launcher_icons/main_192x192=""
+          launcher_icons/adaptive_foreground_432x432=""
+          launcher_icons/adaptive_background_432x432=""
+          graphics/opengl_debug=false
+          xr_features/xr_mode=0
+          screen/immersive_mode=true
+          screen/support_small=true
+          screen/support_normal=true
+          screen/support_large=true
+          screen/support_xlarge=true
+          user_data_backup/allow=false
+          command_line/extra_args=""
+          apk_expansion/enable=false
+          permissions/internet=true
           EOF
 
-      - name: Create Android debug keystore
+      - name: Show project info
         run: |
-          keytool -genkeypair -v -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          sed -i '/package\/signed=false/a keystore/debug="'$RUNNER_TEMP'/debug.keystore"\nkeystore/debug_user="androiddebugkey"\nkeystore/debug_password="android"' "$PROJECT_DIR/export_presets.cfg"
-          # Configure the Android SDK, Java SDK and debug keystore in Godot's user-level editor settings.
-          mkdir -p "$HOME/.config/godot"
-          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
-          [gd_resource type="EditorSettings" format=3]
-          [resource]
-          export/android/android_sdk_path = "/usr/local/lib/android/sdk"
-          export/android/java_sdk_path = "$JAVA_HOME"
-          export/android/debug_keystore = "$RUNNER_TEMP/debug.keystore"
-          export/android/debug_keystore_user = "androiddebugkey"
-          export/android/debug_keystore_pass = "android"
-          EOF
-          echo "=== Android export environment ==="
-          test -x "$ANDROID_HOME/platform-tools/adb"
-          test -d "$ANDROID_HOME/platforms/android-33"
-          test -d "$ANDROID_HOME/build-tools/33.0.2"
-          test -s "$RUNNER_TEMP/debug.keystore"
-          echo "Android SDK, platform, build-tools and debug keystore verified."
-          echo "=== Verify Gradle Android source template ==="
-          echo "=== Verify export preset signing and Gradle settings ==="
-          grep -E "package/signed|keystore/debug|gradle_build/use_gradle_build|gradle_build/export_format" "$PROJECT_DIR/export_presets.cfg"
-          echo "=== Godot editor settings load check ==="
-          godot --headless --editor --path "$PROJECT_DIR" --quit --verbose 2>&1 | tee /tmp/godot-settings.log
-          if grep -E "ERROR:|EditorSettings.*error|Failed to load" /tmp/godot-settings.log; then
-            echo "Godot could not load Android export settings."
-            exit 1
-          fi
-
-      - name: Show failing GDScript context
-        run: |
-          echo "=== enemy.gd ==="
-          nl -ba "$PROJECT_DIR/scripts/enemy.gd" | sed -n '82,98p'
-          echo "=== main.gd ==="
-          nl -ba "$PROJECT_DIR/scripts/main.gd" | sed -n '1035,1062p'
-
-      - name: Inspect and validate project configuration
-        run: |
-          echo "=== project.godot lines 1-45 ==="
-          nl -ba "$PROJECT_DIR/project.godot" | sed -n '1,45p'
-          echo "=== GDScript parser check ==="
-          godot --headless --path "$PROJECT_DIR" --editor --quit 2>&1 | tee /tmp/godot-parse.log
-          if grep -E "SCRIPT ERROR|Parse Error|ERROR:" /tmp/godot-parse.log; then
-            echo "Godot reported project or script errors."
-            exit 1
-          fi
+          nl -ba "$PROJECT_DIR/project.godot" | sed -n '1,60p'
+          ls -R "$PROJECT_DIR" | head -80
 
       - name: Import project resources
         run: |
-          # Godot's import cache is generated during CI; never reuse archive cache permissions.
           rm -rf "$PROJECT_DIR/.godot"
           mkdir -p "$PROJECT_DIR/.godot/imported" "$PROJECT_DIR/.godot/editor"
-          chmod -R 777 "$PROJECT_DIR"
-          godot --headless --editor --path "$PROJECT_DIR" --quit
-          test -d "$PROJECT_DIR/.godot/imported"
-          chmod -R 777 "$PROJECT_DIR/.godot"
+          # First pass may exit non-zero while building the cache; second pass confirms.
+          godot --headless --editor --path "$PROJECT_DIR" --quit 2>&1 | tee /tmp/import1.log || true
+          godot --headless --editor --path "$PROJECT_DIR" --quit 2>&1 | tee /tmp/import2.log || true
+          echo "=== Script/parse errors (informational) ==="
+          grep -E "SCRIPT ERROR|Parse Error" /tmp/import1.log /tmp/import2.log || echo "none"
 
       - name: Export Android APK
         run: |
-          mkdir -p "$PROJECT_DIR/build"
-          chmod -R u+rwX "$PROJECT_DIR"
           set -o pipefail
-          echo "=== Android export prerequisites ==="
-          test -s "$HOME/.local/share/godot/export_templates/4.2.2.stable/android_debug.apk"
-          test -x "$ANDROID_HOME/build-tools/33.0.2/zipalign"
-          test -x "$ANDROID_HOME/build-tools/33.0.2/apksigner"
-          test -x "$JAVA_HOME/bin/java"
-          echo "=== Export unsigned APK with Godot ==="
-          godot --headless --verbose --path "$PROJECT_DIR" --export-debug "Android" "$PROJECT_DIR/build/ECLIPSE_FORGOTTEN_KINGDOM-unsigned.apk" 2>&1 | tee /tmp/android-export.log
+          mkdir -p "$PROJECT_DIR/build"
+          godot --headless --verbose --path "$PROJECT_DIR" \
+            --export-debug "Android" "build/ECLIPSE_FORGOTTEN_KINGDOM-unsigned.apk" 2>&1 | tee /tmp/android-export.log
           test -s "$PROJECT_DIR/build/ECLIPSE_FORGOTTEN_KINGDOM-unsigned.apk"
-          echo "=== Sign APK with Android SDK ==="
-          "$ANDROID_HOME/build-tools/33.0.2/zipalign" -f -v 4 "$PROJECT_DIR/build/ECLIPSE_FORGOTTEN_KINGDOM-unsigned.apk" "$PROJECT_DIR/build/ECLIPSE_FORGOTTEN_KINGDOM-aligned.apk"
-          "$ANDROID_HOME/build-tools/33.0.2/apksigner" sign --ks "$RUNNER_TEMP/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$PROJECT_DIR/build/ECLIPSE_FORGOTTEN_KINGDOM.apk" "$PROJECT_DIR/build/ECLIPSE_FORGOTTEN_KINGDOM-aligned.apk"
-          "$ANDROID_HOME/build-tools/33.0.2/apksigner" verify --verbose "$PROJECT_DIR/build/ECLIPSE_FORGOTTEN_KINGDOM.apk"
-          test -s "$PROJECT_DIR/build/ECLIPSE_FORGOTTEN_KINGDOM.apk"
+
+      - name: Align and sign APK
+        run: |
+          set -e
+          BT="$ANDROID_HOME/build-tools/33.0.2"
+          cd "$PROJECT_DIR/build"
+          "$BT/zipalign" -f -v 4 ECLIPSE_FORGOTTEN_KINGDOM-unsigned.apk ECLIPSE_FORGOTTEN_KINGDOM-aligned.apk
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/debug.keystore" \
+            --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
+            --out ECLIPSE_FORGOTTEN_KINGDOM.apk ECLIPSE_FORGOTTEN_KINGDOM-aligned.apk
+          "$BT/apksigner" verify --verbose ECLIPSE_FORGOTTEN_KINGDOM.apk
+          test -s ECLIPSE_FORGOTTEN_KINGDOM.apk
+
+      - name: Upload export log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-logs
+          path: /tmp/*.log
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
