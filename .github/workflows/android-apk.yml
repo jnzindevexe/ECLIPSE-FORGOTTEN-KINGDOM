@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'ECLIPSE_REINO_ESQUECIDO_V5.zip'
+      - '*.zip'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -15,6 +15,18 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
       - name: Install Godot 4.2.2 and export templates
         run: |
           GODOT_VERSION="4.2.2"
@@ -27,22 +39,61 @@ jobs:
           unzip -q templates.tpz -d templates
           cp -r templates/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
           godot --version
-      - uses: android-actions/setup-android@v3
-      - name: Unpack V5 project
+
+      - name: Unpack project archive
         run: |
-          test -f ECLIPSE_REINO_ESQUECIDO_V5.zip
-          unzip -q ECLIPSE_REINO_ESQUECIDO_V5.zip -d source
+          ARCHIVE="$(find . -maxdepth 1 -type f -iname '*.zip' ! -name 'godot.zip' ! -name 'templates.tpz' -print -quit)"
+          test -n "$ARCHIVE" || { echo "No project ZIP found at repository root"; exit 1; }
+          mkdir -p source
+          unzip -q "$ARCHIVE" -d source
           PROJECT="$(find source -name project.godot -print -quit)"
-          test -n "$PROJECT"
+          test -n "$PROJECT" || { echo "project.godot not found inside archive"; exit 1; }
           echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
+
+      - name: Configure Android export preset
+        run: |
+          cat > "$PROJECT_DIR/export_presets.cfg" <<'EOF'
+          [preset.0]
+          name="Android"
+          platform="Android"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="build/ECLIPSE_FORGOTTEN_KINGDOM.apk"
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+
+          [preset.0.options]
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          package/unique_name="org.eclipse.forgottenkingdom"
+          package/name="ECLIPSE: FORGOTTEN KINGDOM"
+          package/signed=false
+          version/code=1
+          version/name="1.0"
+          EOF
+
       - name: Import project resources
         run: godot --headless --editor --path "$PROJECT_DIR" --quit
+
       - name: Export Android APK
         run: |
-          mkdir -p build
-          godot --headless --path "$PROJECT_DIR" --export-debug "Android" build/ECLIPSE_REINO_ESQUECIDO.apk
+          mkdir -p "$PROJECT_DIR/build"
+          godot --headless --path "$PROJECT_DIR" --export-debug "Android" "$PROJECT_DIR/build/ECLIPSE_FORGOTTEN_KINGDOM.apk"
+          test -s "$PROJECT_DIR/build/ECLIPSE_FORGOTTEN_KINGDOM.apk"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: ECLIPSE-REINO-ESQUECIDO-APK
-          path: build/ECLIPSE_REINO_ESQUECIDO.apk
+          name: ECLIPSE-FORGOTTEN-KINGDOM-APK
+          path: ${{ env.PROJECT_DIR }}/build/ECLIPSE_FORGOTTEN_KINGDOM.apk
           if-no-files-found: error
