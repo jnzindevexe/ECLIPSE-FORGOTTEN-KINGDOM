@@ -104,7 +104,7 @@ jobs:
           [preset.0.options]
           custom_template/debug=""
           custom_template/release=""
-          gradle_build/use_gradle_build=false
+          gradle_build/use_gradle_build=true
           architectures/armeabi-v7a=false
           architectures/arm64-v8a=true
           architectures/x86=false
@@ -114,6 +114,15 @@ jobs:
           package/signed=true
           version/code=1
           version/name="1.0"
+          EOF
+          # Store debug signing values in the export preset itself (the previous sed condition never matched signed=true).
+          cat >> "$PROJECT_DIR/export_presets.cfg" <<EOF
+          keystore/debug="$RUNNER_TEMP/debug.keystore"
+          keystore/debug_user="androiddebugkey"
+          keystore/debug_password="android"
+          gradle_build/export_format=0
+          gradle_build/min_sdk=23
+          gradle_build/target_sdk=33
           EOF
 
       - name: Create Android debug keystore
@@ -137,6 +146,11 @@ jobs:
           test -d "$ANDROID_HOME/build-tools/33.0.2"
           test -s "$RUNNER_TEMP/debug.keystore"
           echo "Android SDK, platform, build-tools and debug keystore verified."
+          echo "=== Verify Gradle Android source template ==="
+          test -s "$HOME/.local/share/godot/export_templates/4.2.2.stable/android_source.zip"
+          unzip -l "$HOME/.local/share/godot/export_templates/4.2.2.stable/android_source.zip" | head -25
+          echo "=== Verify export preset signing and Gradle settings ==="
+          grep -E "package/signed|keystore/debug|gradle_build/use_gradle_build|gradle_build/export_format" "$PROJECT_DIR/export_presets.cfg"
           echo "=== Godot editor settings load check ==="
           godot --headless --editor --path "$PROJECT_DIR" --quit --verbose 2>&1 | tee /tmp/godot-settings.log
           if grep -E "ERROR:|EditorSettings.*error|Failed to load" /tmp/godot-settings.log; then
