@@ -52,6 +52,13 @@ jobs:
           PROJECT_DIR_LOCAL="$(dirname "$PROJECT")"
           echo "PROJECT_DIR=$PROJECT_DIR_LOCAL" >> "$GITHUB_ENV"
           chmod -R u+rwX "$PROJECT_DIR_LOCAL"
+          # Give Godot explicit static types for values read from untyped arrays.
+          sed -i 's/var body_color :=/var body_color: Color =/' "$PROJECT_DIR_LOCAL/scripts/enemy.gd"
+          sed -i 's/var palette :=/var palette: Color =/' "$PROJECT_DIR_LOCAL/scripts/main.gd"
+          sed -i 's/var shade :=/var shade: Color =/' "$PROJECT_DIR_LOCAL/scripts/main.gd"
+          sed -i 's/var base_color :=/var base_color: Color =/' "$PROJECT_DIR_LOCAL/scripts/main.gd"
+          mkdir -p "$PROJECT_DIR_LOCAL/.godot/editor"
+          chmod -R u+rwX "$PROJECT_DIR_LOCAL"
 
       - name: Configure Android export preset
         run: |
