@@ -91,6 +91,13 @@ jobs:
           keytool -genkeypair -v -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           sed -i '/package\/signed=false/a keystore/debug="'$RUNNER_TEMP'/debug.keystore"\nkeystore/debug_user="androiddebugkey"\nkeystore/debug_password="android"' "$PROJECT_DIR/export_presets.cfg"
 
+      - name: Show failing GDScript context
+        run: |
+          echo "=== enemy.gd ==="
+          nl -ba "$PROJECT_DIR/scripts/enemy.gd" | sed -n '82,98p'
+          echo "=== main.gd ==="
+          nl -ba "$PROJECT_DIR/scripts/main.gd" | sed -n '1035,1062p'
+
       - name: Import project resources
         run: |
           chmod -R u+rwX "$PROJECT_DIR"
