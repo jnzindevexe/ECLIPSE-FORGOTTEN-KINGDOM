@@ -59,6 +59,15 @@ jobs:
           sed -i 's/var base_color :=/var base_color: Color =/' "$PROJECT_DIR_LOCAL/scripts/main.gd"
           # Repair malformed physical key constant in the uploaded Godot project settings.
           # Normalize every unquoted letter keycode (A-Z) in Godot serialized input events.
+          # Android export requires ETC2/ASTC texture import support in project settings.
+          python3 - "$PROJECT_DIR_LOCAL/project.godot" <<'PY'
+          import sys
+          p = sys.argv[1]
+          t = open(p, encoding="utf-8").read()
+          if "rendering/textures/vram_compression/import_etc2_astc" not in t:
+              t = t.replace("[rendering]\n", "[rendering]\ntextures/vram_compression/import_etc2_astc=true\n", 1)
+          open(p, "w", encoding="utf-8").write(t)
+          PY
           python3 - "$PROJECT_DIR_LOCAL/project.godot" <<'PY'
           import re, sys
           path = sys.argv[1]
