@@ -93,16 +93,18 @@ jobs:
           test -n "$TEMPLATE_ROOT"
           test -s "$TEMPLATE_ROOT/build.gradle"
           test -s "$TEMPLATE_ROOT/settings.gradle"
-          mkdir -p "$PROJECT_DIR/android"
-          cp -a "$TEMPLATE_ROOT/." "$PROJECT_DIR/android/"
-          echo "=== Verify Android template at the exact project path ==="
-          test -s "$PROJECT_DIR/android/AndroidManifest.xml"
-          test -s "$PROJECT_DIR/android/build.gradle"
-          test -s "$PROJECT_DIR/android/settings.gradle"
-          test -s "$PROJECT_DIR/android/gradlew"
-          test -s "$PROJECT_DIR/android/gradle/wrapper/gradle-wrapper.jar"
-          echo "Android Gradle template installed correctly."
-          find "$PROJECT_DIR/android" -maxdepth 3 -type f | sort | head -80
+          # Godot 4.2.2 checks for the Gradle project specifically at res://android/build.
+          BUILD_TEMPLATE="$PROJECT_DIR/android/build"
+          mkdir -p "$BUILD_TEMPLATE"
+          cp -a "$TEMPLATE_ROOT/." "$BUILD_TEMPLATE/"
+          echo "=== Verify Godot Android Gradle template ==="
+          test -s "$BUILD_TEMPLATE/AndroidManifest.xml"
+          test -s "$BUILD_TEMPLATE/build.gradle"
+          test -s "$BUILD_TEMPLATE/settings.gradle"
+          test -s "$BUILD_TEMPLATE/gradlew"
+          test -s "$BUILD_TEMPLATE/gradle/wrapper/gradle-wrapper.jar"
+          echo "Android Gradle template installed at res://android/build."
+          find "$BUILD_TEMPLATE" -maxdepth 3 -type f | sort | head -80
 
       - name: Configure Android export preset
         run: |
