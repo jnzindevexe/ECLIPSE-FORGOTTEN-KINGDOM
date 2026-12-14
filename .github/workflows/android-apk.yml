@@ -57,6 +57,8 @@ jobs:
           sed -i 's/var palette :=/var palette: Color =/' "$PROJECT_DIR_LOCAL/scripts/main.gd"
           sed -i 's/var shade :=/var shade: Color =/' "$PROJECT_DIR_LOCAL/scripts/main.gd"
           sed -i 's/var base_color :=/var base_color: Color =/' "$PROJECT_DIR_LOCAL/scripts/main.gd"
+          # Repair malformed physical key constant in the uploaded Godot project settings.
+          sed -i 's/physical_keycode":W/physical_keycode":87/g' "$PROJECT_DIR_LOCAL/project.godot"
           mkdir -p "$PROJECT_DIR_LOCAL/.godot/editor"
           chmod -R u+rwX "$PROJECT_DIR_LOCAL"
 
