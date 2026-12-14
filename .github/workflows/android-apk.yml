@@ -39,6 +39,11 @@ jobs:
           wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -O templates.tpz
           unzip -q templates.tpz -d templates
           cp -r templates/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+          echo "=== Verify Godot Android export templates ==="
+          find ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable -maxdepth 1 -type f -printf "%f %s bytes\\n" | sort
+          test -s ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_debug.apk
+          test -s ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_release.apk
+          echo "Android debug and release templates found."
           godot --version
 
       - name: Unpack project archive
@@ -106,7 +111,7 @@ jobs:
           architectures/x86_64=false
           package/unique_name="org.eclipse.forgottenkingdom"
           package/name="ECLIPSE: FORGOTTEN KINGDOM"
-          package/signed=false
+          package/signed=true
           version/code=1
           version/name="1.0"
           EOF
