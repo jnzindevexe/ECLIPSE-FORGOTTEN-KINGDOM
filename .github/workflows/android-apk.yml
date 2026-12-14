@@ -98,6 +98,13 @@ jobs:
           open(path, "w", encoding="utf-8").write(t)
           PY
 
+      - name: Upload unpacked source project for editing
+        uses: actions/upload-artifact@v4
+        with:
+          name: ECLIPSE-SOURCE-PROJECT
+          path: ${{ env.PROJECT_DIR }}/
+          if-no-files-found: error
+
       - name: Create keystore and Godot editor settings
         run: |
           set -e
