@@ -105,6 +105,17 @@ jobs:
           echo "=== main.gd ==="
           nl -ba "$PROJECT_DIR/scripts/main.gd" | sed -n '1035,1062p'
 
+      - name: Inspect and validate project configuration
+        run: |
+          echo "=== project.godot lines 1-45 ==="
+          nl -ba "$PROJECT_DIR/project.godot" | sed -n '1,45p'
+          echo "=== GDScript parser check ==="
+          godot --headless --path "$PROJECT_DIR" --editor --quit 2>&1 | tee /tmp/godot-parse.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:" /tmp/godot-parse.log; then
+            echo "Godot reported project or script errors."
+            exit 1
+          fi
+
       - name: Import project resources
         run: |
           # Godot's import cache is generated during CI; never reuse archive cache permissions.
