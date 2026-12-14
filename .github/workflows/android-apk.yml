@@ -49,8 +49,9 @@ jobs:
           unzip -q "$ARCHIVE" -d source
           PROJECT="$(find source -name project.godot -print -quit)"
           test -n "$PROJECT" || { echo "project.godot not found inside archive"; exit 1; }
-          echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
-          chmod -R u+rwX "$PROJECT_DIR"
+          PROJECT_DIR_LOCAL="$(dirname "$PROJECT")"
+          echo "PROJECT_DIR=$PROJECT_DIR_LOCAL" >> "$GITHUB_ENV"
+          chmod -R u+rwX "$PROJECT_DIR_LOCAL"
 
       - name: Configure Android export preset
         run: |
