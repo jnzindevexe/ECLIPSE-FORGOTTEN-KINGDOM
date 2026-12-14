@@ -25,7 +25,7 @@ jobs:
       - name: Install Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-33 build-tools;33.0.2 cmdline-tools;latest cmake;3.10.2.4988404 ndk;23.2.8568313'
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0 cmdline-tools;latest cmake;3.10.2.4988404 ndk;23.2.8568313'
           accept-android-sdk-licenses: true
 
       - name: Install Godot 4.2.2 and export templates
@@ -119,10 +119,16 @@ jobs:
           EOF
           echo "=== Android export environment ==="
           test -x "$ANDROID_HOME/platform-tools/adb"
-          test -d "$ANDROID_HOME/platforms/android-33"
-          test -d "$ANDROID_HOME/build-tools/33.0.2"
+          test -d "$ANDROID_HOME/platforms/android-34"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
           test -s "$RUNNER_TEMP/debug.keystore"
           echo "Android SDK, platform, build-tools and debug keystore verified."
+          echo "=== Godot editor settings load check ==="
+          godot --headless --editor --path "$PROJECT_DIR" --quit --verbose 2>&1 | tee /tmp/godot-settings.log
+          if grep -E "ERROR:|EditorSettings.*error|Failed to load" /tmp/godot-settings.log; then
+            echo "Godot could not load Android export settings."
+            exit 1
+          fi
 
       - name: Show failing GDScript context
         run: |
@@ -156,7 +162,12 @@ jobs:
         run: |
           mkdir -p "$PROJECT_DIR/build"
           chmod -R u+rwX "$PROJECT_DIR"
-          godot --headless --path "$PROJECT_DIR" --export-debug "Android" "$PROJECT_DIR/build/ECLIPSE_FORGOTTEN_KINGDOM.apk"
+          godot --headless --verbose --path "$PROJECT_DIR" --export-debug "Android" "$PROJECT_DIR/build/ECLIPSE_FORGOTTEN_KINGDOM.apk" 2>&1 | tee /tmp/android-export.log
+          if grep -q "Cannot export project with preset" /tmp/android-export.log; then
+            echo "Android preset is still invalid; full export diagnostics follow."
+            grep -i -E "android|export|error|missing|sdk|keystore|jdk" /tmp/android-export.log | tail -100
+            exit 1
+          fi
           test -s "$PROJECT_DIR/build/ECLIPSE_FORGOTTEN_KINGDOM.apk"
 
       - uses: actions/upload-artifact@v4
