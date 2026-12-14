@@ -50,6 +50,7 @@ jobs:
           PROJECT="$(find source -name project.godot -print -quit)"
           test -n "$PROJECT" || { echo "project.godot not found inside archive"; exit 1; }
           echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
+          chmod -R u+rwX "$PROJECT_DIR"
 
       - name: Configure Android export preset
         run: |
@@ -84,12 +85,20 @@ jobs:
           version/name="1.0"
           EOF
 
+      - name: Create Android debug keystore
+        run: |
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          sed -i '/package\/signed=false/a keystore/debug="'$RUNNER_TEMP'/debug.keystore"\nkeystore/debug_user="androiddebugkey"\nkeystore/debug_password="android"' "$PROJECT_DIR/export_presets.cfg"
+
       - name: Import project resources
-        run: godot --headless --editor --path "$PROJECT_DIR" --quit
+        run: |
+          chmod -R u+rwX "$PROJECT_DIR"
+          godot --headless --editor --path "$PROJECT_DIR" --quit
 
       - name: Export Android APK
         run: |
           mkdir -p "$PROJECT_DIR/build"
+          chmod -R u+rwX "$PROJECT_DIR"
           godot --headless --path "$PROJECT_DIR" --export-debug "Android" "$PROJECT_DIR/build/ECLIPSE_FORGOTTEN_KINGDOM.apk"
           test -s "$PROJECT_DIR/build/ECLIPSE_FORGOTTEN_KINGDOM.apk"
 
